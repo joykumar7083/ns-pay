@@ -65,6 +65,11 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                         }
                     }
+                    "logout" -> {
+                        getSharedPreferences(PaymentSms.PREFS, MODE_PRIVATE).edit().clear().apply()
+                        stopService(Intent(this, PaymentSyncService::class.java))
+                        result.success(true)
+                    }
                     "stopMonitoring" -> {
                         getSharedPreferences(PaymentSms.PREFS, MODE_PRIVATE).edit()
                             .putBoolean("monitoring_enabled", false).apply()
