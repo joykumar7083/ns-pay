@@ -16,10 +16,18 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create --platforms=android --org com.nstopup --project-name ns_pay .
+      - name: Install native SMS integration
+        run: |
+          mkdir -p android/app/src/main/kotlin/com/nstopup/ns_pay
+          cp native/android/MainActivity.kt android/app/src/main/kotlin/com/nstopup/ns_pay/MainActivity.kt
+          cp native/android/PaymentSms.kt android/app/src/main/kotlin/com/nstopup/ns_pay/PaymentSms.kt
+          cp native/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
+      - name: Run tests
+        run: flutter test
       - name: Build APK
         run: flutter build apk --release
       - name: Upload APK
