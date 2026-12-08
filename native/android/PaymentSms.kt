@@ -196,3 +196,16 @@ class PaymentSyncService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
+
+class PaymentBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val enabled = context.getSharedPreferences(PaymentSms.PREFS, Context.MODE_PRIVATE)
+            .getBoolean("monitoring_enabled", false)
+        if (enabled) {
+            val service = Intent(context, PaymentSyncService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(service)
+            else context.startService(service)
+        }
+    }
+}
