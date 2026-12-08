@@ -48,6 +48,23 @@ class _GateState extends State<Gate> {
   String? name;
   bool busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    try {
+      final saved = await nativeBridge.invokeMapMethod<String, String>('getCredentials');
+      final savedEmail = saved?['email'] ?? '';
+      final savedKey = saved?['key'] ?? '';
+      if (savedEmail.isNotEmpty && savedKey.isNotEmpty && mounted) {
+        await login(savedEmail, savedKey);
+      }
+    } catch (_) {}
+  }
+
   Future<void> login(String enteredEmail, String deviceKey) async {
     setState(() => busy = true);
     try {
@@ -57,7 +74,7 @@ class _GateState extends State<Gate> {
         body: {
           'user_email': enteredEmail.trim(),
           'device_key': deviceKey.trim(),
-          'device_ip': 'flutter-device',
+          'device_ip': await nativeBridge.invokeMethod<String>('getDeviceId') ?? '',
         },
       );
       final dynamic decoded = jsonDecode(response.body);
@@ -91,11 +108,16 @@ class _GateState extends State<Gate> {
     }
   }
 
-  void logout() {
-    setState(() {
-      email = null;
-      name = null;
-    });
+  Future<void> logout() async {
+    try {
+      await nativeBridge.invokeMethod<bool>('logout');
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        email = null;
+        name = null;
+      });
+    }
   }
 
   @override
