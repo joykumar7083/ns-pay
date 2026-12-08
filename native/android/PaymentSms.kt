@@ -167,7 +167,7 @@ class PaymentSyncService : Service() {
             connection.outputStream.use { it.write(data.toByteArray(Charsets.UTF_8)) }
             val response = (if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            Regex("\\"status\\"\\s*:\\s*1").containsMatchIn(response)
+            Regex("\"status\"\\s*:\\s*1").containsMatchIn(response)
         } finally { connection.disconnect() }
     }
 
