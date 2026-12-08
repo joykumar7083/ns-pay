@@ -13,6 +13,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.Build
 import android.os.IBinder
 import android.provider.Telephony
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import java.net.HttpURLConnection
@@ -155,7 +156,7 @@ class PaymentSyncService : Service() {
         if (email.isBlank() || key.isBlank()) return false
         val data = listOf(
             "user_email" to email, "device_key" to key,
-            "device_ip" to "android-device", "address" to item["sender"].orEmpty(),
+            "device_ip" to Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty(), "address" to item["sender"].orEmpty(),
             "message" to item["body"].orEmpty()
         ).joinToString("&") { "${enc(it.first)}=${enc(it.second)}" }
         val connection = (URL("$API_BASE/api/add-data").openConnection() as HttpURLConnection).apply {
@@ -166,7 +167,7 @@ class PaymentSyncService : Service() {
             connection.outputStream.use { it.write(data.toByteArray(Charsets.UTF_8)) }
             val response = (if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            Regex(""status"\\s*:\\s*1").containsMatchIn(response)
+            Regex("\\"status\\"\\s*:\\s*1").containsMatchIn(response)
         } finally { connection.disconnect() }
     }
 
