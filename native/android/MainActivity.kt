@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -20,6 +21,11 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getCredentials" -> {
+                        val prefs = getSharedPreferences(PaymentSms.PREFS, MODE_PRIVATE)
+                        result.success(mapOf("email" to prefs.getString("user_email", "").orEmpty(), "key" to prefs.getString("device_key", "").orEmpty()))
+                    }
+                    "getDeviceId" -> result.success(Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty())
                     "saveCredentials" -> {
                         val email = call.argument<String>("email").orEmpty()
                         val key = call.argument<String>("key").orEmpty()
