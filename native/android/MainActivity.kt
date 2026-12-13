@@ -3,8 +3,9 @@ package com.nstopup.ns_pay
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
-import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -64,23 +65,66 @@ class MainActivity : FlutterActivity() {
                         } else if (!hasSms) {
                             result.error("PERMISSION_REQUIRED", "Grant SMS permission first", null)
                         } else {
+                            // No foreground service: the manifest SMS receiver
+                            // wakes the app per payment SMS, and a 15-minute
+                            // inexact alarm retries anything pending.
                             prefs.edit().putBoolean("monitoring_enabled", true).apply()
-                            val intent = Intent(this, PaymentSyncService::class.java)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, intent)
-                            else startService(intent)
+                            PaymentSync.scheduleRetry(this)
+                            PaymentSync.syncPendingAsync(this)
                             result.success(true)
                         }
                     }
                     "logout" -> {
+                        PaymentSync.cancelRetry(this)
                         getSharedPreferences(PaymentSms.PREFS, MODE_PRIVATE).edit().clear().apply()
-                        stopService(Intent(this, PaymentSyncService::class.java))
                         result.success(true)
                     }
                     "stopMonitoring" -> {
                         getSharedPreferences(PaymentSms.PREFS, MODE_PRIVATE).edit()
                             .putBoolean("monitoring_enabled", false).apply()
-                        stopService(Intent(this, PaymentSyncService::class.java))
+                        PaymentSync.cancelRetry(this)
                         result.success(true)
+                    }
+                    "syncNow" -> {
+                        PaymentSync.syncPendingAsync(this)
+                        result.success(true)
+                    }
+                    "isBatteryExempt" -> {
+                        val power = getSystemService(POWER_SERVICE) as? PowerManager
+                        result.success(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                power?.isIgnoringBatteryOptimizations(packageName) ?: true
+                            } else true
+                        )
+                    }
+                    "requestBatteryExemption" -> {
+                        try {
+                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = Uri.parse("package:$packageName")
+                            }
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            try {
+                                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                result.success(true)
+                            } catch (e2: Exception) {
+                                result.error("BATTERY_SETTINGS", "Could not open battery settings", null)
+                            }
+                        }
+                    }
+                    "openUrl" -> {
+                        val url = call.argument<String>("url").orEmpty()
+                        if (url.isBlank()) {
+                            result.error("INVALID_URL", "URL is required", null)
+                        } else {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                result.success(true)
+                            } catch (e: Exception) {
+                                result.error("OPEN_FAILED", "No app found to open this link", null)
+                            }
+                        }
                     }
                     "getSmsRecords" -> result.success(PaymentSms(this).getRecords())
                     "clearSmsRecords" -> {
