@@ -16,12 +16,22 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: flutter create --platforms=android --org com.nstopup --project-name ns_pay .
+      - name: Set minSdk 26 (Android 8) for Android 8-14 support
+        run: |
+          for f in android/app/build.gradle android/app/build.gradle.kts; do
+            if [ -f "$f" ]; then
+              sed -i -E 's/minSdk(Version)?[[:space:]]*=?[[:space:]]*(flutter\.minSdkVersion|[0-9]+)/minSdk = 26/' "$f"
+              grep -n "minSdk" "$f" || true
+            fi
+          done
       - name: Install native SMS integration
         run: |
           mkdir -p android/app/src/main/kotlin/com/nstopup/ns_pay
           cp native/android/MainActivity.kt android/app/src/main/kotlin/com/nstopup/ns_pay/MainActivity.kt
           cp native/android/PaymentSms.kt android/app/src/main/kotlin/com/nstopup/ns_pay/PaymentSms.kt
           cp native/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cat assets/parts/jpg.* | base64 -d > assets/developer.jpg
+          cat assets/parts/mp4.* | base64 -d > assets/developer.mp4
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze
