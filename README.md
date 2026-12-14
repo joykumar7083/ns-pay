@@ -1,6 +1,6 @@
 # NS-PAY Flutter
 
-Flutter-based Android payment SMS companion app. Version 1.1.0+2.
+Flutter-based Android payment SMS companion app. Version 1.2.0+3.
 
 ## API
 - Gateway: `https://getway.nstopup.com`
@@ -8,13 +8,18 @@ Flutter-based Android payment SMS companion app. Version 1.1.0+2.
 - Payment SMS sync: `POST /api/add-data`
 
 ## Implemented
-- Premium dark navy/gold animated UI: animated gradient hero cards,
-  staggered fade/slide-in entrances, pulsing status dot, animated counters,
-  animated list items, bottom navigation (Dashboard / Transactions /
-  Developer).
+- Premium white iOS 17 style UI: light grouped background, white rounded
+  cards, frosted-glass tab bar and hero panel, iOS blue/green/orange accents,
+  Cupertino icons and switches, staggered fade/slide-in animations,
+  animated counters, iOS floating pill toasts, and Cupertino confirmation
+  dialogs (logout / clear records / stop monitoring).
+- App logo (NS PAY SMS REDAR) as the Android launcher icon — CI generates
+  mipmap icons (mdpi–xxxhdpi) from `assets/parts/logo.*`.
+- Full-screen splash video on launch (with sound, tap/Skip to continue,
+  auto-continues when the video ends; `assets/parts/splash.*` decoded in CI).
 - Developer profile tab: YUTA 複 with photo, looping video header
-  (tap speaker for sound), skills, hobbies, Yuta Music, Telegram
-  (@yuta_005) and yutadev.cv links.
+  (tap speaker for sound), skills, hobbies, Telegram (@yuta_005) and
+  yutadev.cv links.
 - Device connection using the original Sketchware request fields.
 - Native Android SMS permission request and explicit monitoring toggle.
 - Payment SMS filter: requires a TrxID/TxnID marker and a payment-related keyword.
