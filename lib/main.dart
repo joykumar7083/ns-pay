@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ui';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -9,13 +12,16 @@ const MethodChannel nativeBridge = MethodChannel('com.nstopup.ns_pay/native');
 
 const String apiBase = 'https://getway.nstopup.com';
 
-// Premium navy / gold palette (matches the developer portfolio theme).
-const Color kNavy = Color(0xFF040A16);
-const Color kNavyCard = Color(0xFF0B1B33);
-const Color kNavyCard2 = Color(0xFF10264A);
-const Color kGold = Color(0xFFD4AF37);
-const Color kGoldLight = Color(0xFFF1D98A);
-const Color kTextDim = Color(0xFF9FB3C8);
+// Premium white iOS 17 palette.
+const Color kBg = Color(0xFFF2F2F7); // systemGroupedBackground
+const Color kCard = Colors.white;
+const Color kLabel = Color(0xFF000000);
+const Color kSecondary = Color(0xFF8E8E93); // systemGray
+const Color kBlue = Color(0xFF007AFF); // systemBlue
+const Color kGreen = Color(0xFF34C759); // systemGreen
+const Color kOrange = Color(0xFFFF9500); // systemOrange
+const Color kRed = Color(0xFFFF3B30); // systemRed
+const Color kFill = Color(0xFFF2F2F7);
 
 void main() => runApp(const NsPayApp());
 
@@ -29,42 +35,165 @@ class NsPayApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        brightness: Brightness.dark,
+        brightness: Brightness.light,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: kGold,
-          brightness: Brightness.dark,
-          surface: kNavyCard,
+          seedColor: kBlue,
+          brightness: Brightness.light,
+          surface: kCard,
         ),
-        scaffoldBackgroundColor: kNavy,
+        scaffoldBackgroundColor: kBg,
         appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.transparent,
+          backgroundColor: Color(0xE6F9F9F9),
           surfaceTintColor: Colors.transparent,
           elevation: 0,
+          scrolledUnderElevation: 0,
         ),
-        navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: kNavyCard,
-          indicatorColor: kGold.withValues(alpha: 0.18),
-          labelTextStyle: WidgetStateProperty.resolveWith(
-            (states) => TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: states.contains(WidgetState.selected)
-                  ? kGoldLight
-                  : kTextDim,
-            ),
-          ),
-          iconTheme: WidgetStateProperty.resolveWith(
-            (states) => IconThemeData(
-              color: states.contains(WidgetState.selected)
-                  ? kGoldLight
-                  : kTextDim,
+      ),
+      home: const SplashGate(),
+    );
+  }
+}
+
+/// iOS-style floating pill toast (frosted dark capsule, auto-dismiss).
+void showIosToast(BuildContext context, String message, {IconData? icon}) {
+  final overlay = Overlay.of(context);
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (context) => _IosToast(
+      message: message,
+      icon: icon ?? CupertinoIcons.info_circle_fill,
+      onDone: () => entry.remove(),
+    ),
+  );
+  overlay.insert(entry);
+}
+
+class _IosToast extends StatefulWidget {
+  const _IosToast({
+    required this.message,
+    required this.icon,
+    required this.onDone,
+  });
+  final String message;
+  final IconData icon;
+  final VoidCallback onDone;
+
+  @override
+  State<_IosToast> createState() => _IosToastState();
+}
+
+class _IosToastState extends State<_IosToast>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 350),
+  )..forward();
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 2600), () async {
+      if (!mounted) return;
+      await _controller.reverse();
+      if (mounted) widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final animation =
+        CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    return Positioned(
+      top: MediaQuery.of(context).padding.top + 14,
+      left: 24,
+      right: 24,
+      child: IgnorePointer(
+        child: FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, -0.6),
+              end: Offset.zero,
+            ).animate(animation),
+            child: Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 18, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC1C1C1E),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(widget.icon, color: Colors.white, size: 18),
+                        const SizedBox(width: 9),
+                        Flexible(
+                          child: Text(
+                            widget.message,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
       ),
-      home: const Gate(),
     );
   }
+}
+
+/// iOS confirmation dialog (CupertinoAlertDialog).
+Future<bool> showIosConfirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  bool destructive = false,
+}) async {
+  final result = await showCupertinoDialog<bool>(
+    context: context,
+    builder: (context) => CupertinoAlertDialog(
+      title: Text(title),
+      content: Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(message),
+      ),
+      actions: [
+        CupertinoDialogAction(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDestructiveAction: destructive,
+          isDefaultAction: !destructive,
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
 }
 
 /// Staggered fade + slide-in entrance. [index] controls the stagger order.
@@ -81,7 +210,7 @@ class _FadeSlideInState extends State<FadeSlideIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 800),
   )..forward();
 
   @override
@@ -92,17 +221,17 @@ class _FadeSlideInState extends State<FadeSlideIn>
 
   @override
   Widget build(BuildContext context) {
-    final start = (widget.index * 0.09).clamp(0.0, 0.6);
+    final start = (widget.index * 0.08).clamp(0.0, 0.55);
     final animation = CurvedAnimation(
       parent: _controller,
-      curve: Interval(start, (start + 0.4).clamp(0.0, 1.0),
+      curve: Interval(start, (start + 0.45).clamp(0.0, 1.0),
           curve: Curves.easeOutCubic),
     );
     return FadeTransition(
       opacity: animation,
       child: SlideTransition(
         position: Tween<Offset>(
-          begin: const Offset(0, 0.12),
+          begin: const Offset(0, 0.08),
           end: Offset.zero,
         ).animate(animation),
         child: widget.child,
@@ -111,74 +240,7 @@ class _FadeSlideInState extends State<FadeSlideIn>
   }
 }
 
-/// Slowly shifting navy/gold gradient used for hero cards.
-class AnimatedGradient extends StatefulWidget {
-  const AnimatedGradient({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(22),
-    this.radius = 26,
-  });
-  final Widget child;
-  final EdgeInsets padding;
-  final double radius;
-
-  @override
-  State<AnimatedGradient> createState() => _AnimatedGradientState();
-}
-
-class _AnimatedGradientState extends State<AnimatedGradient>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 5),
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final t = _controller.value;
-        return Container(
-          padding: widget.padding,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.radius),
-            border: Border.all(color: kGold.withValues(alpha: 0.45)),
-            gradient: LinearGradient(
-              begin: Alignment(-1 + t, -1),
-              end: Alignment(1, 1 - t * 0.6),
-              colors: const [
-                Color(0xFF0A1F42),
-                Color(0xFF12315F),
-                Color(0xFF6B5518),
-                Color(0xFF0A1F42),
-              ],
-              stops: [0, 0.45 + t * 0.15, 0.82, 1],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: kGold.withValues(alpha: 0.14 + t * 0.08),
-                blurRadius: 28,
-                offset: const Offset(0, 12),
-              ),
-            ],
-          ),
-          child: child,
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
-/// Pulsing status dot (green when monitoring, amber when stopped).
+/// Pulsing status dot (green when monitoring, orange when stopped).
 class PulseDot extends StatefulWidget {
   const PulseDot({super.key, required this.active});
   final bool active;
@@ -202,21 +264,21 @@ class _PulseDotState extends State<PulseDot>
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.active ? const Color(0xFF4ADE80) : Colors.amber;
+    final color = widget.active ? kGreen : kOrange;
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
         final t = widget.active ? _controller.value : 0.0;
         return Container(
-          height: 11,
-          width: 11,
+          height: 10,
+          width: 10,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: color,
             boxShadow: [
               BoxShadow(
-                color: color.withValues(alpha: 0.35 + t * 0.45),
-                blurRadius: 6 + t * 10,
+                color: color.withValues(alpha: 0.25 + t * 0.4),
+                blurRadius: 5 + t * 9,
                 spreadRadius: t * 2.5,
               ),
             ],
@@ -240,6 +302,219 @@ class AnimatedCounter extends StatelessWidget {
       duration: const Duration(milliseconds: 800),
       curve: Curves.easeOutCubic,
       builder: (context, v, _) => Text('${v.round()}', style: style),
+    );
+  }
+}
+
+/// White grouped card with soft iOS shadow.
+class GroupedCard extends StatelessWidget {
+  const GroupedCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(18),
+  });
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+/// iOS Settings-style colored icon square.
+class IconSquare extends StatelessWidget {
+  const IconSquare({super.key, required this.icon, required this.color});
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 34,
+      width: 34,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Icon(icon, color: Colors.white, size: 19),
+    );
+  }
+}
+
+/// Shows the full-screen splash video once, then the app gate.
+class SplashGate extends StatefulWidget {
+  const SplashGate({super.key});
+
+  @override
+  State<SplashGate> createState() => _SplashGateState();
+}
+
+class _SplashGateState extends State<SplashGate> {
+  bool _done = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 450),
+      child: _done
+          ? const Gate(key: ValueKey<String>('gate'))
+          : SplashScreen(
+              key: const ValueKey<String>('splash'),
+              onDone: () {
+                if (mounted) setState(() => _done = true);
+              },
+            ),
+    );
+  }
+}
+
+/// Full-screen splash video (with sound). Tap anywhere or Skip to continue;
+/// continues automatically when the video ends, after ~10s, or on failure.
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key, required this.onDone});
+  final VoidCallback onDone;
+
+  @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> {
+  VideoPlayerController? _video;
+  bool _ready = false;
+  bool _finished = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Hard cap so the splash never blocks the app.
+    _timer = Timer(const Duration(seconds: 11), _finish);
+    _initVideo();
+  }
+
+  Future<void> _initVideo() async {
+    final controller = VideoPlayerController.asset('assets/splash.mp4');
+    _video = controller;
+    controller.addListener(_onVideoTick);
+    try {
+      await controller.initialize().timeout(const Duration(seconds: 5));
+      await controller.setLooping(false);
+      await controller.setVolume(1);
+      await controller.play();
+      if (mounted) setState(() => _ready = true);
+    } catch (_) {
+      _finish();
+    }
+  }
+
+  void _onVideoTick() {
+    final controller = _video;
+    if (controller == null || !controller.value.isInitialized) return;
+    final duration = controller.value.duration;
+    if (duration > Duration.zero &&
+        controller.value.position >=
+            duration - const Duration(milliseconds: 250)) {
+      _finish();
+    }
+  }
+
+  void _finish() {
+    if (_finished) return;
+    _finished = true;
+    _timer?.cancel();
+    widget.onDone();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _video?.removeListener(_onVideoTick);
+    _video?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _video;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        onTap: _finish,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_ready && controller != null)
+              FittedBox(
+                fit: BoxFit.cover,
+                child: SizedBox(
+                  width: controller.value.size.width,
+                  height: controller.value.size.height,
+                  child: VideoPlayer(controller),
+                ),
+              )
+            else
+              Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(28),
+                  child: Image.asset(
+                    'assets/logo.png',
+                    width: 128,
+                    height: 128,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) =>
+                        const CupertinoActivityIndicator(
+                      color: Colors.white,
+                      radius: 16,
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              right: 20,
+              bottom: MediaQuery.of(context).padding.bottom + 28,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: Material(
+                    color: Colors.white.withValues(alpha: 0.22),
+                    child: InkWell(
+                      onTap: _finish,
+                      child: const Padding(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        child: Text(
+                          'Skip',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -309,8 +584,10 @@ class _GateState extends State<Gate> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Login failed: $error')),
+        showIosToast(
+          context,
+          'Login failed: $error',
+          icon: CupertinoIcons.exclamationmark_circle_fill,
         );
       }
     } finally {
@@ -376,18 +653,18 @@ class _LoginScreenState extends State<LoginScreen> {
   }) {
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(color: kTextDim),
-      prefixIcon: Icon(icon, color: kGold),
+      labelStyle: const TextStyle(color: kSecondary),
+      prefixIcon: Icon(icon, color: kSecondary, size: 21),
       suffixIcon: suffix,
       filled: true,
-      fillColor: kNavyCard,
+      fillColor: kCard,
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
-        borderSide: BorderSide(color: kGold.withValues(alpha: 0.25)),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
-        borderSide: const BorderSide(color: kGold, width: 1.4),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: kBlue, width: 1.6),
       ),
     );
   }
@@ -395,162 +672,154 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF081A36), kNavy, Color(0xFF120E04)],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    FadeSlideIn(
-                      index: 0,
-                      child: Center(
-                        child: Container(
-                          height: 84,
-                          width: 84,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [kGold, Color(0xFF8A6D1F)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FadeSlideIn(
+                    index: 0,
+                    child: Center(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(30),
+                          boxShadow: [
+                            BoxShadow(
+                              color: kBlue.withValues(alpha: 0.28),
+                              blurRadius: 34,
+                              offset: const Offset(0, 14),
                             ),
-                            borderRadius: BorderRadius.circular(26),
-                            boxShadow: [
-                              BoxShadow(
-                                color: kGold.withValues(alpha: 0.35),
-                                blurRadius: 30,
-                                offset: const Offset(0, 12),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(30),
+                          child: Image.asset(
+                            'assets/logo.png',
+                            width: 104,
+                            height: 104,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stack) => Container(
+                              width: 104,
+                              height: 104,
+                              color: kBlue,
+                              child: const Icon(
+                                CupertinoIcons.creditcard_fill,
+                                color: Colors.white,
+                                size: 48,
                               ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.account_balance_wallet_rounded,
-                            color: kNavy,
-                            size: 42,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 30),
-                    const FadeSlideIn(
-                      index: 1,
-                      child: Text(
-                        'Welcome to NS-PAY',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const FadeSlideIn(
-                      index: 2,
-                      child: Text(
-                        'Securely connect your payment SMS device.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: kTextDim, fontSize: 15),
-                      ),
-                    ),
-                    const SizedBox(height: 34),
-                    FadeSlideIn(
-                      index: 3,
-                      child: TextField(
-                        controller: emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: _decoration(
-                          label: 'Email address',
-                          icon: Icons.mail_outline,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    FadeSlideIn(
-                      index: 4,
-                      child: TextField(
-                        controller: keyController,
-                        obscureText: obscureKey,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: _decoration(
-                          label: 'Device key',
-                          icon: Icons.key_rounded,
-                          suffix: IconButton(
-                            onPressed: () =>
-                                setState(() => obscureKey = !obscureKey),
-                            icon: Icon(
-                              obscureKey
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              color: kTextDim,
                             ),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    FadeSlideIn(
-                      index: 5,
-                      child: SizedBox(
-                        height: 58,
-                        child: FilledButton(
-                          onPressed: widget.busy
-                              ? null
-                              : () => widget.onLogin(
-                                    emailController.text,
-                                    keyController.text,
-                                  ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: kGold,
-                            foregroundColor: kNavy,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
+                  ),
+                  const SizedBox(height: 30),
+                  const FadeSlideIn(
+                    index: 1,
+                    child: Text(
+                      'Welcome to NS-PAY',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                        color: kLabel,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const FadeSlideIn(
+                    index: 2,
+                    child: Text(
+                      'Securely connect your payment SMS device.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: kSecondary, fontSize: 15),
+                    ),
+                  ),
+                  const SizedBox(height: 34),
+                  FadeSlideIn(
+                    index: 3,
+                    child: TextField(
+                      controller: emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      style: const TextStyle(color: kLabel, fontSize: 16),
+                      decoration: _decoration(
+                        label: 'Email address',
+                        icon: CupertinoIcons.mail,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FadeSlideIn(
+                    index: 4,
+                    child: TextField(
+                      controller: keyController,
+                      obscureText: obscureKey,
+                      style: const TextStyle(color: kLabel, fontSize: 16),
+                      decoration: _decoration(
+                        label: 'Device key',
+                        icon: CupertinoIcons.lock,
+                        suffix: IconButton(
+                          onPressed: () =>
+                              setState(() => obscureKey = !obscureKey),
+                          icon: Icon(
+                            obscureKey
+                                ? CupertinoIcons.eye
+                                : CupertinoIcons.eye_slash,
+                            color: kSecondary,
+                            size: 21,
                           ),
-                          child: widget.busy
-                              ? const SizedBox(
-                                  height: 22,
-                                  width: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: kNavy,
-                                  ),
-                                )
-                              : const Text(
-                                  'Connect device',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 16,
-                                  ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  FadeSlideIn(
+                    index: 5,
+                    child: SizedBox(
+                      height: 56,
+                      child: FilledButton(
+                        onPressed: widget.busy
+                            ? null
+                            : () => widget.onLogin(
+                                  emailController.text,
+                                  keyController.text,
                                 ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kBlue,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
                         ),
+                        child: widget.busy
+                            ? const CupertinoActivityIndicator(
+                                color: Colors.white)
+                            : const Text(
+                                'Connect device',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 17,
+                                ),
+                              ),
                       ),
                     ),
-                    const SizedBox(height: 22),
-                    const FadeSlideIn(
-                      index: 6,
-                      child: Center(
-                        child: Text(
-                          'NS-PAY  •  Secure device connection',
-                          style: TextStyle(color: kTextDim, fontSize: 12),
-                        ),
+                  ),
+                  const SizedBox(height: 22),
+                  const FadeSlideIn(
+                    index: 6,
+                    child: Center(
+                      child: Text(
+                        'NS-PAY  •  Secure device connection',
+                        style: TextStyle(color: kSecondary, fontSize: 12),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -581,8 +850,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool batteryExempt = true;
   List<Map<dynamic, dynamic>> records = [];
 
-  int get syncedCount =>
-      records.where((r) => r['synced'] == true).length;
+  int get syncedCount => records.where((r) => r['synced'] == true).length;
   int get pendingCount => records.length - syncedCount;
 
   @override
@@ -621,34 +889,52 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> toggleMonitoring() async {
+    if (monitoring) {
+      final ok = await showIosConfirm(
+        context,
+        title: 'Stop monitoring?',
+        message:
+            'Payment SMS will no longer be captured or synced until you turn monitoring back on.',
+        confirmLabel: 'Stop',
+        destructive: true,
+      );
+      if (!ok || !mounted) return;
+    }
     setState(() => busy = true);
     try {
       if (monitoring) {
         await nativeBridge.invokeMethod<bool>('stopMonitoring');
+        if (mounted) {
+          showIosToast(context, 'Monitoring stopped',
+              icon: CupertinoIcons.pause_circle_fill);
+        }
       } else {
         final granted =
             await nativeBridge.invokeMethod<bool>('requestSmsPermissions') ??
                 false;
         if (!granted) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                    'Allow SMS and notification permissions, then tap Start again.'),
-              ),
+            showIosToast(
+              context,
+              'Allow SMS and notification permissions, then tap Start again.',
+              icon: CupertinoIcons.exclamationmark_circle_fill,
             );
           }
           return;
         }
         await nativeBridge.invokeMethod<bool>('startMonitoring');
+        if (mounted) {
+          showIosToast(context, '24/7 monitoring active',
+              icon: CupertinoIcons.checkmark_circle_fill);
+        }
       }
       await refresh();
     } on PlatformException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content:
-                  Text(e.message ?? 'Could not change monitoring state')),
+        showIosToast(
+          context,
+          e.message ?? 'Could not change monitoring state',
+          icon: CupertinoIcons.exclamationmark_circle_fill,
         );
       }
     } finally {
@@ -657,8 +943,20 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> clearRecords() async {
+    final ok = await showIosConfirm(
+      context,
+      title: 'Clear all records?',
+      message: 'All saved payment SMS records on this device will be removed.',
+      confirmLabel: 'Clear',
+      destructive: true,
+    );
+    if (!ok) return;
     await nativeBridge.invokeMethod<bool>('clearSmsRecords');
     await refresh();
+    if (mounted) {
+      showIosToast(context, 'Records cleared',
+          icon: CupertinoIcons.trash_fill);
+    }
   }
 
   Future<void> requestBattery() async {
@@ -668,21 +966,47 @@ class _HomeScreenState extends State<HomeScreen> {
     await refresh();
   }
 
+  Future<void> confirmLogout() async {
+    final ok = await showIosConfirm(
+      context,
+      title: 'Log out?',
+      message:
+          'Monitoring will stop and saved device credentials will be cleared.',
+      confirmLabel: 'Log Out',
+      destructive: true,
+    );
+    if (ok) widget.onLogout();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.shield_rounded, color: kGold, size: 24),
-            SizedBox(width: 8),
-            Text(
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                'assets/logo.png',
+                width: 30,
+                height: 30,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stack) => const Icon(
+                  CupertinoIcons.shield_fill,
+                  color: kBlue,
+                  size: 26,
+                ),
+              ),
+            ),
+            const SizedBox(width: 9),
+            const Text(
               'NS-PAY',
               style: TextStyle(
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.2,
-                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+                color: kLabel,
+                fontSize: 19,
               ),
             ),
           ],
@@ -691,12 +1015,14 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             onPressed: _syncOnOpen,
             tooltip: 'Sync now',
-            icon: const Icon(Icons.sync_rounded, color: kGoldLight),
+            icon: const Icon(CupertinoIcons.arrow_2_circlepath,
+                color: kBlue, size: 23),
           ),
           IconButton(
-            onPressed: widget.onLogout,
+            onPressed: confirmLogout,
             tooltip: 'Logout',
-            icon: const Icon(Icons.logout_rounded, color: kTextDim),
+            icon: const Icon(CupertinoIcons.square_arrow_right,
+                color: kRed, size: 23),
           ),
         ],
       ),
@@ -707,208 +1033,166 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           _dashboard(),
           _transactions(),
-          const DeveloperTab(),
+          DeveloperTab(active: tab == 2),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_rounded),
-            label: 'Dashboard',
+      bottomNavigationBar: _tabBar(),
+    );
+  }
+
+  /// Frosted-glass iOS tab bar.
+  Widget _tabBar() {
+    const items = [
+      (CupertinoIcons.house_fill, 'Dashboard'),
+      (CupertinoIcons.doc_text_fill, 'Transactions'),
+      (CupertinoIcons.person_crop_circle_fill, 'Developer'),
+    ];
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.82),
+            border: Border(
+              top: BorderSide(
+                color: Colors.black.withValues(alpha: 0.08),
+                width: 0.5,
+              ),
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_rounded),
-            label: 'Transactions',
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                children: [
+                  for (var i = 0; i < items.length; i++)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => tab = i),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedScale(
+                              scale: tab == i ? 1.12 : 1,
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutBack,
+                              child: Icon(
+                                items[i].$1,
+                                size: 25,
+                                color: tab == i ? kBlue : kSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              items[i].$2,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: tab == i ? kBlue : kSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.person_rounded),
-            label: 'Developer',
-          ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _dashboard() {
     return RefreshIndicator(
-      color: kGold,
+      color: kBlue,
       onRefresh: _syncOnOpen,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
         children: [
-          FadeSlideIn(
+          const FadeSlideIn(
             index: 0,
-            child: AnimatedGradient(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.verified_user_rounded,
-                      color: kGoldLight, size: 30),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Hello, ${widget.name}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(widget.email,
-                      style: const TextStyle(color: kTextDim)),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      PulseDot(active: monitoring),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 300),
-                          child: Text(
-                            monitoring
-                                ? '24/7 monitoring active'
-                                : 'Monitoring stopped',
-                            key: ValueKey<bool>(monitoring),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Switch(
-                        value: monitoring,
-                        onChanged: busy ? null : (_) => toggleMonitoring(),
-                        activeThumbColor: kNavy,
-                        activeTrackColor: kGold,
-                        inactiveThumbColor: kTextDim,
-                        inactiveTrackColor: kNavyCard2,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'No persistent notification — you only get alerted when a payment SMS arrives.',
-                    style: TextStyle(color: kTextDim, fontSize: 12.5),
-                  ),
-                ],
+            child: Text(
+              'Dashboard',
+              style: TextStyle(
+                fontSize: 32,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.6,
+                color: kLabel,
               ),
             ),
           ),
           const SizedBox(height: 16),
+          FadeSlideIn(index: 1, child: _heroCard()),
+          const SizedBox(height: 14),
           FadeSlideIn(
-            index: 1,
+            index: 2,
             child: Row(
               children: [
-                _statCard('Total', records.length, Icons.sms_rounded),
+                _statCard('Total', records.length,
+                    CupertinoIcons.chat_bubble_text_fill, kBlue),
                 const SizedBox(width: 12),
-                _statCard('Synced', syncedCount, Icons.cloud_done_rounded),
+                _statCard('Synced', syncedCount,
+                    CupertinoIcons.checkmark_circle_fill, kGreen),
                 const SizedBox(width: 12),
-                _statCard(
-                    'Pending', pendingCount, Icons.cloud_upload_rounded),
+                _statCard('Pending', pendingCount,
+                    CupertinoIcons.clock_fill, kOrange),
               ],
             ),
           ),
           if (!batteryExempt) ...[
-            const SizedBox(height: 16),
-            FadeSlideIn(
-              index: 2,
-              child: Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: kNavyCard,
-                  borderRadius: BorderRadius.circular(20),
-                  border:
-                      Border.all(color: Colors.amber.withValues(alpha: 0.5)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.battery_alert_rounded, color: Colors.amber),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '24/7 Active rakhte battery optimization off koro',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Battery optimization on thakle phone app-ke ghum pariye dite pare, payment SMS miss hote pare.',
-                      style: TextStyle(color: kTextDim, fontSize: 13),
-                    ),
-                    const SizedBox(height: 14),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: FilledButton.icon(
-                        onPressed: requestBattery,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: kGold,
-                          foregroundColor: kNavy,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: const Icon(Icons.bolt_rounded),
-                        label: const Text(
-                          'Battery optimization off koro',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            const SizedBox(height: 14),
+            FadeSlideIn(index: 3, child: _batteryCard()),
           ],
-          const SizedBox(height: 22),
+          const SizedBox(height: 26),
           const FadeSlideIn(
-            index: 3,
-            child: Text(
-              'Overview',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
+            index: 4,
+            child: Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: Text(
+                'OVERVIEW',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                  color: kSecondary,
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           FadeSlideIn(
-            index: 4,
-            child: InfoTile(
-              icon: Icons.sms_rounded,
-              title: 'Payment SMS records',
-              subtitle: '${records.length} saved payment message(s)',
-            ),
-          ),
-          const SizedBox(height: 12),
-          const FadeSlideIn(
             index: 5,
-            child: InfoTile(
-              icon: Icons.cloud_sync_rounded,
-              title: 'API endpoint',
-              subtitle: 'getway.nstopup.com',
-            ),
-          ),
-          const SizedBox(height: 12),
-          const FadeSlideIn(
-            index: 6,
-            child: InfoTile(
-              icon: Icons.security_rounded,
-              title: 'Privacy',
-              subtitle:
-                  'Only payment-like SMS containing a TrxID/TxnID are processed while monitoring is enabled.',
+            child: GroupedCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  InfoTile(
+                    icon: CupertinoIcons.chat_bubble_text_fill,
+                    color: kBlue,
+                    title: 'Payment SMS records',
+                    subtitle: '${records.length} saved payment message(s)',
+                  ),
+                  const _Separator(),
+                  const InfoTile(
+                    icon: CupertinoIcons.arrow_2_circlepath,
+                    color: kGreen,
+                    title: 'API endpoint',
+                    subtitle: 'getway.nstopup.com',
+                  ),
+                  const _Separator(),
+                  const InfoTile(
+                    icon: CupertinoIcons.lock_shield_fill,
+                    color: Color(0xFF5856D6),
+                    title: 'Privacy',
+                    subtitle:
+                        'Only payment-like SMS containing a TrxID/TxnID are processed while monitoring is enabled.',
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -916,30 +1200,167 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _statCard(String label, int value, IconData icon) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
-        decoration: BoxDecoration(
-          color: kNavyCard,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: kGold.withValues(alpha: 0.22)),
+  Widget _heroCard() {
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0A84FF), Color(0xFF0055D4)],
         ),
+        boxShadow: [
+          BoxShadow(
+            color: kBlue.withValues(alpha: 0.32),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(CupertinoIcons.checkmark_shield_fill,
+              color: Colors.white, size: 30),
+          const SizedBox(height: 16),
+          Text(
+            'Hello, ${widget.name}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.4,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            widget.email,
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.82)),
+          ),
+          const SizedBox(height: 20),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                color: Colors.white.withValues(alpha: 0.16),
+                child: Row(
+                  children: [
+                    PulseDot(active: monitoring),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        child: Text(
+                          monitoring
+                              ? '24/7 monitoring active'
+                              : 'Monitoring stopped',
+                          key: ValueKey<bool>(monitoring),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                    CupertinoSwitch(
+                      value: monitoring,
+                      onChanged: busy ? null : (_) => toggleMonitoring(),
+                      activeTrackColor: kGreen,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'No persistent notification — you only get alerted when a payment SMS arrives.',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.78),
+              fontSize: 12.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _batteryCard() {
+    return GroupedCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              IconSquare(
+                  icon: CupertinoIcons.battery_25_percent, color: kOrange),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '24/7 Active rakhte battery optimization off koro',
+                  style: TextStyle(
+                    color: kLabel,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Battery optimization on thakle phone app-ke ghum pariye dite pare, payment SMS miss hote pare.',
+            style: TextStyle(color: kSecondary, fontSize: 13.5, height: 1.35),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: FilledButton.icon(
+              onPressed: requestBattery,
+              style: FilledButton.styleFrom(
+                backgroundColor: kOrange,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(CupertinoIcons.bolt_fill, size: 19),
+              label: const Text(
+                'Battery optimization off koro',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCard(String label, int value, IconData icon, Color color) {
+    return Expanded(
+      child: GroupedCard(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
         child: Column(
           children: [
-            Icon(icon, color: kGold, size: 22),
-            const SizedBox(height: 8),
+            IconSquare(icon: icon, color: color),
+            const SizedBox(height: 10),
             AnimatedCounter(
               value: value,
               style: const TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
+                color: kLabel,
+                fontSize: 23,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 2),
             Text(label,
-                style: const TextStyle(color: kTextDim, fontSize: 12)),
+                style: const TextStyle(color: kSecondary, fontSize: 12.5)),
           ],
         ),
       ),
@@ -948,80 +1369,89 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _transactions() {
     return RefreshIndicator(
-      color: kGold,
+      color: kBlue,
       onRefresh: _syncOnOpen,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              const Text(
-                'Recent payment messages',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
+              const Expanded(
+                child: Text(
+                  'Transactions',
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.6,
+                    color: kLabel,
+                  ),
                 ),
               ),
-              TextButton(
+              CupertinoButton(
+                padding: const EdgeInsets.only(bottom: 4),
                 onPressed: records.isEmpty ? null : clearRecords,
-                child:
-                    const Text('Clear', style: TextStyle(color: kGoldLight)),
+                child: const Text(
+                  'Clear',
+                  style: TextStyle(fontSize: 16, color: kRed),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+          const Text(
+            'Recent payment messages',
+            style: TextStyle(color: kSecondary, fontSize: 14),
+          ),
+          const SizedBox(height: 16),
           if (records.isEmpty)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
+              padding: EdgeInsets.symmetric(vertical: 48),
               child: Center(
                 child: Column(
                   children: [
-                    Icon(Icons.inbox_rounded, color: kTextDim, size: 44),
+                    Icon(CupertinoIcons.tray, color: kSecondary, size: 46),
                     SizedBox(height: 12),
                     Text(
                       'No payment SMS captured yet.',
-                      style: TextStyle(color: kTextDim),
+                      style: TextStyle(color: kSecondary, fontSize: 15),
                     ),
                   ],
                 ),
               ),
             )
           else
-            for (var i = 0; i < records.length; i++)
-              FadeSlideIn(
-                index: i > 8 ? 8 : i,
-                child: _recordCard(records[i]),
+            FadeSlideIn(
+              index: 0,
+              child: GroupedCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (var i = 0; i < records.length; i++) ...[
+                      if (i > 0) const _Separator(indent: 74),
+                      _recordRow(records[i]),
+                    ],
+                  ],
+                ),
               ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _recordCard(Map<dynamic, dynamic> item) {
+  Widget _recordRow(Map<dynamic, dynamic> item) {
     final synced = item['synced'] == true;
     final trx = (item['trxid'] ?? '').toString();
     final receivedAt = (item['receivedAt'] ?? '').toString();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: kNavyCard,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: kGold.withValues(alpha: 0.18)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            height: 46,
-            width: 46,
-            decoration: BoxDecoration(
-              color: kNavyCard2,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(Icons.receipt_long_rounded, color: kGold),
+          IconSquare(
+            icon: CupertinoIcons.doc_text_fill,
+            color: synced ? kGreen : kOrange,
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -1033,25 +1463,27 @@ class _HomeScreenState extends State<HomeScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
+                    color: kLabel,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15.5,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   (item['body'] ?? '').toString(),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kTextDim, fontSize: 13),
+                  style: const TextStyle(
+                      color: kSecondary, fontSize: 13.5, height: 1.3),
                 ),
                 if (trx.isNotEmpty || receivedAt.isNotEmpty) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   Text(
                     [
                       if (trx.isNotEmpty) 'TrxID: $trx',
                       if (receivedAt.isNotEmpty) receivedAt,
                     ].join('  •  '),
-                    style: const TextStyle(color: kGoldLight, fontSize: 12),
+                    style: const TextStyle(color: kBlue, fontSize: 12.5),
                   ),
                 ],
               ],
@@ -1062,10 +1494,11 @@ class _HomeScreenState extends State<HomeScreen> {
             duration: const Duration(milliseconds: 300),
             child: Icon(
               synced
-                  ? Icons.cloud_done_rounded
-                  : Icons.cloud_upload_outlined,
+                  ? CupertinoIcons.checkmark_circle_fill
+                  : CupertinoIcons.clock_fill,
               key: ValueKey<bool>(synced),
-              color: synced ? const Color(0xFF4ADE80) : Colors.amber,
+              color: synced ? kGreen : kOrange,
+              size: 21,
             ),
           ),
         ],
@@ -1074,35 +1507,40 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+class _Separator extends StatelessWidget {
+  const _Separator({this.indent = 62});
+  final double indent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Divider(
+      height: 0.5,
+      thickness: 0.5,
+      indent: indent,
+      endIndent: 0,
+      color: Colors.black.withValues(alpha: 0.08),
+    );
+  }
+}
+
 class InfoTile extends StatelessWidget {
   const InfoTile({
     super.key,
     required this.icon,
+    required this.color,
     required this.title,
     required this.subtitle,
   });
   final IconData icon;
+  final Color color;
   final String title, subtitle;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: kNavyCard,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: kGold.withValues(alpha: 0.18)),
-        ),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Container(
-              height: 46,
-              width: 46,
-              decoration: BoxDecoration(
-                color: kNavyCard2,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: kGold),
-            ),
+            IconSquare(icon: icon, color: color),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -1111,14 +1549,16 @@ class InfoTile extends StatelessWidget {
                   Text(
                     title,
                     style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
+                      color: kLabel,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15.5,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Text(
                     subtitle,
-                    style: const TextStyle(color: kTextDim, fontSize: 13),
+                    style: const TextStyle(
+                        color: kSecondary, fontSize: 13.5, height: 1.3),
                   ),
                 ],
               ),
@@ -1129,7 +1569,11 @@ class InfoTile extends StatelessWidget {
 }
 
 class DeveloperTab extends StatefulWidget {
-  const DeveloperTab({super.key});
+  const DeveloperTab({super.key, required this.active});
+
+  /// True only while the Developer tab is the visible tab. The video
+  /// autoplays WITH sound while visible and pauses on other tabs.
+  final bool active;
 
   @override
   State<DeveloperTab> createState() => _DeveloperTabState();
@@ -1138,12 +1582,18 @@ class DeveloperTab extends StatefulWidget {
 class _DeveloperTabState extends State<DeveloperTab> {
   VideoPlayerController? _video;
   bool _videoReady = false;
-  bool _muted = true;
+  bool _muted = false;
 
   @override
   void initState() {
     super.initState();
     _initVideo();
+  }
+
+  @override
+  void didUpdateWidget(DeveloperTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _applyVisibility();
   }
 
   Future<void> _initVideo() async {
@@ -1152,12 +1602,24 @@ class _DeveloperTabState extends State<DeveloperTab> {
     try {
       await controller.initialize();
       await controller.setLooping(true);
-      await controller.setVolume(0);
-      await controller.play();
       if (mounted) setState(() => _videoReady = true);
+      await _applyVisibility();
     } catch (_) {
       // Fall back to the profile image header if the video cannot load.
       if (mounted) setState(() => _videoReady = false);
+    }
+  }
+
+  /// Autoplay with sound while this tab is visible; pause otherwise so
+  /// audio never leaks into Dashboard/Transactions.
+  Future<void> _applyVisibility() async {
+    final controller = _video;
+    if (controller == null || !_videoReady) return;
+    if (widget.active) {
+      await controller.setVolume(_muted ? 0 : 1);
+      await controller.play();
+    } else {
+      await controller.pause();
     }
   }
 
@@ -1180,9 +1642,8 @@ class _DeveloperTabState extends State<DeveloperTab> {
     } catch (_) {
       await Clipboard.setData(ClipboardData(text: url));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Copied: $url')),
-        );
+        showIosToast(context, 'Copied: $url',
+            icon: CupertinoIcons.doc_on_clipboard_fill);
       }
     }
   }
@@ -1190,23 +1651,37 @@ class _DeveloperTabState extends State<DeveloperTab> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
       children: [
-        FadeSlideIn(index: 0, child: _videoHeader()),
-        const SizedBox(height: 18),
+        const FadeSlideIn(
+          index: 0,
+          child: Text(
+            'Developer',
+            style: TextStyle(
+              fontSize: 32,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.6,
+              color: kLabel,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        FadeSlideIn(index: 1, child: _videoHeader()),
+        const SizedBox(height: 14),
         FadeSlideIn(
-          index: 1,
-          child: AnimatedGradient(
+          index: 2,
+          child: GroupedCard(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             child: Column(
               children: [
                 Container(
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: kGold, width: 2),
+                    border: Border.all(color: kBlue, width: 2.5),
                   ),
                   child: const CircleAvatar(
-                    radius: 44,
+                    radius: 46,
                     backgroundImage: AssetImage('assets/developer.jpg'),
                   ),
                 ),
@@ -1214,18 +1689,18 @@ class _DeveloperTabState extends State<DeveloperTab> {
                 const Text(
                   'YUTA 複',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: kLabel,
                     fontSize: 26,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
                   ),
                 ),
                 const SizedBox(height: 4),
                 const Text(
                   'Developer & Creator',
-                  style: TextStyle(color: kGoldLight, fontSize: 15),
+                  style: TextStyle(color: kSecondary, fontSize: 15),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 18),
                 const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -1240,17 +1715,17 @@ class _DeveloperTabState extends State<DeveloperTab> {
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 26),
         const FadeSlideIn(
-          index: 2,
+          index: 3,
           child: _SectionTitle(
-            icon: Icons.code_rounded,
+            icon: CupertinoIcons.chevron_left_slash_chevron_right,
             title: 'Skills',
           ),
         ),
         const SizedBox(height: 10),
         const FadeSlideIn(
-          index: 3,
+          index: 4,
           child: Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -1264,17 +1739,17 @@ class _DeveloperTabState extends State<DeveloperTab> {
             ],
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         const FadeSlideIn(
-          index: 4,
+          index: 5,
           child: _SectionTitle(
-            icon: Icons.favorite_rounded,
+            icon: CupertinoIcons.heart_fill,
             title: 'Hobbies',
           ),
         ),
         const SizedBox(height: 10),
         const FadeSlideIn(
-          index: 5,
+          index: 6,
           child: Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -1286,46 +1761,7 @@ class _DeveloperTabState extends State<DeveloperTab> {
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        FadeSlideIn(
-          index: 6,
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: kNavyCard,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: kGold.withValues(alpha: 0.3)),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.music_note_rounded, color: kGold, size: 34),
-                SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Yuta Music',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      SizedBox(height: 3),
-                      Text(
-                        'Featured app by YUTA',
-                        style: TextStyle(color: kTextDim, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.star_rounded, color: kGold),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 24),
         FadeSlideIn(
           index: 7,
           child: Row(
@@ -1336,16 +1772,17 @@ class _DeveloperTabState extends State<DeveloperTab> {
                   child: FilledButton.icon(
                     onPressed: () => _open('https://t.me/yuta_005'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: kGold,
-                      foregroundColor: kNavy,
+                      backgroundColor: kBlue,
+                      foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                     ),
-                    icon: const Icon(Icons.send_rounded),
+                    icon: const Icon(CupertinoIcons.paperplane_fill, size: 19),
                     label: const Text(
                       'Telegram',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
                     ),
                   ),
                 ),
@@ -1354,19 +1791,20 @@ class _DeveloperTabState extends State<DeveloperTab> {
               Expanded(
                 child: SizedBox(
                   height: 54,
-                  child: OutlinedButton.icon(
+                  child: FilledButton.icon(
                     onPressed: () => _open('https://www.yutadev.cv'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: kGoldLight,
-                      side: const BorderSide(color: kGold),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFE9E9EB),
+                      foregroundColor: kBlue,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                     ),
-                    icon: const Icon(Icons.language_rounded),
+                    icon: const Icon(CupertinoIcons.globe, size: 19),
                     label: const Text(
                       'yutadev.cv',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
                     ),
                   ),
                 ),
@@ -1374,13 +1812,13 @@ class _DeveloperTabState extends State<DeveloperTab> {
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
         const FadeSlideIn(
           index: 8,
           child: Center(
             child: Text(
-              'NS-PAY v1.1.0  •  Made by YUTA 複',
-              style: TextStyle(color: kTextDim, fontSize: 12),
+              'NS-PAY v1.2.0  •  Made by YUTA 複',
+              style: TextStyle(color: kSecondary, fontSize: 12.5),
             ),
           ),
         ),
@@ -1390,75 +1828,94 @@ class _DeveloperTabState extends State<DeveloperTab> {
 
   Widget _videoHeader() {
     final controller = _video;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(26),
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_videoReady && controller != null)
-              FittedBox(
-                fit: BoxFit.cover,
-                child: SizedBox(
-                  width: controller.value.size.width,
-                  height: controller.value.size.height,
-                  child: VideoPlayer(controller),
-                ),
-              )
-            else
-              Image.asset('assets/developer.jpg', fit: BoxFit.cover),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Color(0xCC040A16)],
-                  stops: [0.55, 1],
-                ),
-              ),
-            ),
-            Positioned(
-              left: 16,
-              bottom: 14,
-              child: Row(
-                children: [
-                  PulseDot(active: _videoReady),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'DEVELOPER',
-                    style: TextStyle(
-                      color: kGoldLight,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 2,
-                    ),
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 26,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(26),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_videoReady && controller != null)
+                FittedBox(
+                  fit: BoxFit.cover,
+                  child: SizedBox(
+                    width: controller.value.size.width,
+                    height: controller.value.size.height,
+                    child: VideoPlayer(controller),
                   ),
-                ],
-              ),
-            ),
-            Positioned(
-              right: 12,
-              bottom: 10,
-              child: Material(
-                color: Colors.black.withValues(alpha: 0.45),
-                shape: const CircleBorder(),
-                child: IconButton(
-                  onPressed: _toggleMute,
-                  tooltip: _muted ? 'Sound on' : 'Sound off',
-                  icon: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    child: Icon(
-                      _muted
-                          ? Icons.volume_off_rounded
-                          : Icons.volume_up_rounded,
-                      key: ValueKey<bool>(_muted),
-                      color: kGoldLight,
-                    ),
+                )
+              else
+                Image.asset('assets/developer.jpg', fit: BoxFit.cover),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Color(0x99000000)],
+                    stops: [0.55, 1],
                   ),
                 ),
               ),
-            ),
-          ],
+              Positioned(
+                left: 16,
+                bottom: 14,
+                child: Row(
+                  children: [
+                    PulseDot(active: _videoReady),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'DEVELOPER',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 2,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                right: 12,
+                bottom: 10,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: Material(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      child: IconButton(
+                        onPressed: _toggleMute,
+                        tooltip: _muted ? 'Sound on' : 'Sound off',
+                        icon: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          child: Icon(
+                            _muted
+                                ? CupertinoIcons.volume_off
+                                : CupertinoIcons.volume_up,
+                            key: ValueKey<bool>(_muted),
+                            color: Colors.white,
+                            size: 21,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1472,26 +1929,30 @@ class _DevStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: kGold.withValues(alpha: 0.35)),
+        color: kFill,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         children: [
           Text(
             value,
             style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w900,
+              color: kLabel,
+              fontWeight: FontWeight.w700,
               fontSize: 16,
             ),
           ),
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(color: kTextDim, fontSize: 10),
+            style: const TextStyle(
+              color: kSecondary,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.5,
+            ),
           ),
         ],
       ),
@@ -1506,19 +1967,23 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, color: kGold, size: 20),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Row(
+        children: [
+          Icon(icon, color: kBlue, size: 19),
+          const SizedBox(width: 8),
+          Text(
+            title.toUpperCase(),
+            style: const TextStyle(
+              color: kSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.6,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1532,15 +1997,22 @@ class _Chip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: kNavyCard,
+        color: kCard,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: kGold.withValues(alpha: 0.35)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Text(
         label,
         style: const TextStyle(
-          color: kGoldLight,
-          fontWeight: FontWeight.w700,
+          color: kBlue,
+          fontWeight: FontWeight.w600,
+          fontSize: 14.5,
         ),
       ),
     );
