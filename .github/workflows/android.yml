@@ -32,6 +32,24 @@ jobs:
           cp native/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cat assets/parts/jpg.* | base64 -d > assets/developer.jpg
           cat assets/parts/mp4.* | base64 -d > assets/developer.mp4
+          cat assets/parts/splash.* | base64 -d > assets/splash.mp4
+          cat assets/parts/logo.* | base64 -d > /tmp/logo.jpg
+      - name: Generate launcher icons from logo
+        run: |
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+          fi
+          convert /tmp/logo.jpg -resize 512x512 assets/logo.png
+          # Drop the generated adaptive icon so the logo mipmaps are used.
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          rm -f android/app/src/main/res/drawable/ic_launcher_foreground.xml
+          rm -f android/app/src/main/res/drawable-v21/ic_launcher_foreground.xml
+          for spec in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
+            set -- $spec
+            mkdir -p "android/app/src/main/res/mipmap-$1"
+            convert assets/logo.png -resize "${2}x${2}" "android/app/src/main/res/mipmap-$1/ic_launcher.png"
+          done
+          ls -la android/app/src/main/res/mipmap-*/ic_launcher.png
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze
